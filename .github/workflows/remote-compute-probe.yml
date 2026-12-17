@@ -1,0 +1,109 @@
+name: Remote compute probe
+
+on:
+  push:
+    branches:
+      - sandbox-hardware-research
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-model-smoke-test:
+    name: CPU runner and open-weight model
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out this branch
+        uses: actions/checkout@v4
+
+      - name: Record runner hardware and GPU visibility
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/compute-probe"
+          {
+            echo "UTC time: $(date -u --iso-8601=seconds)"
+            echo "Runner: $RUNNER_NAME"
+            echo
+            echo "CPU:"
+            lscpu | sed -n '1,24p'
+            echo
+            echo "Memory:"
+            free -h
+            echo
+            echo "GPU probe:"
+            if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi; else echo "nvidia-smi not present"; fi
+            echo
+            echo "GPU device nodes:"
+            ls -la /dev/dri /dev/kfd /dev/nvidia* 2>&1 || true
+          } | tee "$RUNNER_TEMP/compute-probe/hardware.txt"
+
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake build-essential git python3-pip
+
+      - name: Build llama.cpp for CPU
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama.cpp"
+          cmake -S "$RUNNER_TEMP/llama.cpp" -B "$RUNNER_TEMP/llama.cpp/build" \
+            -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=OFF
+          cmake --build "$RUNNER_TEMP/llama.cpp/build" --config Release --target llama-cli -j2
+
+      - name: Download small open-weight model
+        shell: bash
+        run: |
+          python3 -m pip install --user --upgrade huggingface_hub
+          export PATH="$HOME/.local/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/models"
+          hf download Qwen/Qwen2.5-0.5B-Instruct-GGUF \
+            qwen2.5-0.5b-instruct-q4_k_m.gguf --local-dir "$RUNNER_TEMP/models"
+          ls -lh "$RUNNER_TEMP/models/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+
+      - name: Run local inference
+        shell: bash
+        run: |
+          MODEL="$RUNNER_TEMP/models/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+          BIN="$RUNNER_TEMP/llama.cpp/build/bin/llama-cli"
+          "$BIN" --version | tee "$RUNNER_TEMP/compute-probe/llama-version.txt"
+          "$BIN" -m "$MODEL" \
+            -p "You are a small offline language model. Reply with exactly this marker: MODEL_RUN_OK." \
+            -n 48 --temp 0 --no-display-prompt \
+            2>&1 | tee "$RUNNER_TEMP/compute-probe/model-inference.txt"
+
+      - name: Upload diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: remote-compute-probe
+          path: ${{ runner.temp }}/compute-probe/
+          if-no-files-found: warn
+          retention-days: 3
+
+  optional-gpu-runner-check:
+    # Runs only after an administrator provisions and grants this repo a GPU runner.
+    if: ${{ vars.GPU_RUNNER_LABEL != '' }}
+    runs-on: ${{ vars.GPU_RUNNER_LABEL }}
+    timeout-minutes: 10
+    steps:
+      - name: Confirm actual NVIDIA GPU access
+        shell: bash
+        run: |
+          set -euxo pipefail
+          nvidia-smi
+          test -e /dev/nvidia0
+          python3 - <<'PY'
+          import sys
+          try:
+              import torch
+          except Exception as exc:
+              print(f"PyTorch unavailable: {exc}")
+              sys.exit(1)
+          print("PyTorch:", torch.__version__)
+          print("CUDA available:", torch.cuda.is_available())
+          if not torch.cuda.is_available():
+              sys.exit("GPU runner selected but CUDA is unusable")
+          print("GPU:", torch.cuda.get_device_name(0))
+          PY
