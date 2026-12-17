@@ -1,9 +1,6 @@
 name: Inspect hosted runner graphics devices
 
 on:
-  push:
-    branches:
-      - sandbox-hardware-research
   workflow_dispatch:
 
 permissions:
