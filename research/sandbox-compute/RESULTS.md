@@ -22,13 +22,48 @@ Investigation date: 2026-12-17
 
 The model checkpoint is intentionally kept out of Git history. The GitHub artifact was 491,400,212 bytes as a ZIP containing a 491,400,032-byte GGUF file.
 
-## Current tests and limitations
+## Current tests and limitations (updated 2026-12-17)
 
-The first llama.cpp CPU build and inference completed successfully on GitHub Actions. A second workflow was added to package a portable CPU executable built on Ubuntu 24.04 for transfer to Debian 13. That portability build was still running at the time of the last status check; do not assume the executable is available until its artifact is present and the sandbox has successfully run it.
+### CPU execution: verified in both environments
 
-A local inference run inside the ChatGPT sandbox is therefore not yet verified. The model data is present, but llama-cli is not installed locally.
+The portable CPU runtime build completed successfully on GitHub Actions:
+- Workflow run: https://github.com/For-NOU/Adaptive-tutor-/actions/runs/50065376070
+- Runtime artifact: https://github.com/For-NOU/Adaptive-tutor-/actions/runs/50065376070/artifacts/17121369238
+- Model artifact: https://github.com/For-NOU/Adaptive-tutor-/actions/runs/50065376070/artifacts/17121964704
+- The runner generated the expected `MODEL_RUN_OK` marker. The short run reported 238.1 prompt tokens/s and 60.3 generation tokens/s.
 
-The Kaggle notebook verifies a real CUDA device at runtime and asserts that the model weights reside on CUDA before generating output. To execute it, import qwen_gpu_probe.ipynb into Kaggle, select a GPU accelerator in notebook settings and enable internet for the public model download. GPU access can be subject to quota, queueing and account eligibility.
+The runtime and GGUF model were then transferred into the ChatGPT execution environment. A local inference test succeeded:
+- Model: Qwen2.5-0.5B-Instruct, GGUF Q4_K_M, 491,400,032-byte model file.
+- Runtime: CPU-only llama.cpp build.
+- Sandbox quota observed: `cpu.max = 200000 100000` (2 CPU-equivalents); `memory.max = 4294967296` (4 GiB).
+- Configuration: 2 CPU threads, 512-token context.
+- Output: exact marker `SANDBOX_CPU_MODEL_OK`.
+- Elapsed time: 1.53 seconds; short-test rates reported 123.2 prompt tokens/s and 23.9 generation tokens/s.
+
+Conclusion: this 0.5B quantized model runs on CPU in the sandbox. A GPU is not required for this model. This does not imply that larger models will fit or perform acceptably under the same resource limits.
+
+### Local HTTP service: smoke-tested, not public
+
+A small authenticated Python HTTP service was created at `sandbox_model_web.py`. It exposes only:
+- `GET /` — a minimal browser UI.
+- `GET /health` — model/runtime status.
+- `POST /generate` — bounded text generation requiring a bearer token.
+
+The service was started on `127.0.0.1:8765`; its health endpoint and an authenticated inference request both succeeded. The request returned `WEB_API_OK` in 2.09 seconds. It does not expose a shell, terminal, filesystem browser, or arbitrary command execution.
+
+This is a loopback-only service, not a public web URL. It is not reachable from another person's browser.
+
+### Reverse tunnel: blocked by sandbox egress
+
+The environment does not contain `cloudflared`. DNS resolution failed for `trycloudflare.com`, `api.cloudflare.com`, and `www.kaggle.com`. Direct TCP connection attempts to Cloudflare tunnel endpoints on port 7844 and to 1.1.1.1:443 were refused. Therefore a reverse tunnel cannot be established from this environment at present, and no public URL has been generated.
+
+Cloudflare Quick Tunnels require a local HTTP service plus the `cloudflared` client and create a temporary `trycloudflare.com` URL. The URL stops working when the tunnel process stops. A public tunnel must be protected; do not expose an unrestricted notebook, shell, or terminal.
+
+### Kaggle GPU probe: prepared, not launched
+
+The notebook remains prepared but was not launched. This Python environment has no Kaggle CLI and cannot resolve/reach Kaggle's service endpoints. A Kaggle API key alone does not overcome the network restriction. To run it, import the notebook through an authenticated Kaggle session, choose an available GPU accelerator, enable internet for model download, and run all cells. The expected final marker is `GPU_INFERENCE_VERIFIED`.
+
+Do not store API tokens in Git or paste them into chat. The optional GitHub GPU-runner job remains skipped because no GPU runner label is configured.
 
 ## Relevant public documentation
 
