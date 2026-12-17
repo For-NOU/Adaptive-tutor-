@@ -1,0 +1,81 @@
+name: Inspect hosted runner graphics devices
+
+on:
+  push:
+    branches:
+      - sandbox-hardware-research
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  graphics-device-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Inspect kernel devices before installing tools
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/graphics-probe"
+          {
+            echo "UTC: $(date -u --iso-8601=seconds)"
+            echo "Runner: $RUNNER_NAME"
+            echo
+            echo "PCI devices and bound drivers:"
+            lspci -nnk 2>&1 || true
+            echo
+            echo "DRM device nodes:"
+            ls -la /dev/dri 2>&1 || true
+            echo
+            echo "DRM sysfs:"
+            ls -la /sys/class/drm 2>&1 || true
+            for card in /sys/class/drm/card[0-9]*; do
+              [ -e "$card" ] || continue
+              echo
+              echo "=== $card ==="
+              readlink -f "$card/device" 2>&1 || true
+              readlink -f "$card/device/driver" 2>&1 || true
+              for attr in vendor device subsystem_vendor subsystem_device uevent modalias; do
+                f="$card/device/$attr"
+                if [ -r "$f" ]; then
+                  echo "--- $attr ---"
+                  cat "$f"
+                fi
+              done
+            done
+          } | tee "$RUNNER_TEMP/graphics-probe/kernel-devices.txt"
+
+      - name: Install graphics capability probes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pciutils mesa-utils mesa-utils-extra vulkan-tools clinfo libvulkan1 mesa-vulkan-drivers ocl-icd-libopencl1
+
+      - name: Probe Vulkan, OpenCL and OpenGL
+        shell: bash
+        run: |
+          {
+            echo "=== NVIDIA ==="
+            if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi; else echo "nvidia-smi unavailable"; fi
+            echo
+            echo "=== Vulkan summary ==="
+            if command -v vulkaninfo >/dev/null 2>&1; then timeout 20s vulkaninfo --summary 2>&1; else echo "vulkaninfo unavailable"; fi
+            echo
+            echo "=== OpenCL platforms ==="
+            if command -v clinfo >/dev/null 2>&1; then timeout 20s clinfo -l 2>&1; else echo "clinfo unavailable"; fi
+            echo
+            echo "=== OpenGL renderer ==="
+            if command -v glxinfo >/dev/null 2>&1; then glxinfo -B 2>&1; else echo "glxinfo unavailable"; fi
+            echo
+            echo "=== DRM render nodes ==="
+            ls -la /dev/dri/renderD* 2>&1 || true
+          } | tee "$RUNNER_TEMP/graphics-probe/compute-apis.txt"
+
+      - name: Upload graphics diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hosted-runner-graphics-probe
+          path: ${{ runner.temp }}/graphics-probe/
+          if-no-files-found: warn
+          retention-days: 3
