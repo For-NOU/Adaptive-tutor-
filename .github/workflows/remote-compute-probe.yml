@@ -73,6 +73,14 @@ jobs:
             -n 48 --temp 0 --no-display-prompt \
             2>&1 | tee "$RUNNER_TEMP/compute-probe/model-inference.txt"
 
+      - name: Upload model checkpoint for sandbox transfer
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwen2.5-0.5b-instruct-q4_k_m
+          path: ${{ runner.temp }}/models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+          compression-level: 0
+          retention-days: 1
+
       - name: Upload diagnostic report
         if: always()
         uses: actions/upload-artifact@v4
