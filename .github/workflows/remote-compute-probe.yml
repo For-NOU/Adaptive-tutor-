@@ -12,7 +12,7 @@ permissions:
 jobs:
   cpu-model-smoke-test:
     name: CPU runner and open-weight model
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - name: Check out this branch
@@ -52,6 +52,26 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=OFF
           cmake --build "$RUNNER_TEMP/llama.cpp/build" --config Release --target llama-cli -j2
 
+      - name: Package portable CPU runtime
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/llama-runtime"
+          cp -a "$RUNNER_TEMP/llama.cpp/build/bin/." "$RUNNER_TEMP/llama-runtime/"
+          {
+            echo "=== Runtime binary ==="
+            file "$RUNNER_TEMP/llama-runtime/llama-cli"
+            echo
+            echo "=== Dynamic dependencies ==="
+            ldd "$RUNNER_TEMP/llama-runtime/llama-cli" || true
+            echo
+            echo "=== runtime directory ==="
+            ls -lah "$RUNNER_TEMP/llama-runtime"
+            echo
+            echo "=== runner glibc ==="
+            ldd --version | head -1
+          } | tee "$RUNNER_TEMP/compute-probe/runtime-portability.txt"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/llama-cpp-cpu-runtime.tar.gz" llama-runtime
+
       - name: Download small open-weight model
         shell: bash
         run: |
@@ -73,6 +93,14 @@ jobs:
             -n 48 --temp 0 --no-display-prompt \
             2>&1 | tee "$RUNNER_TEMP/compute-probe/model-inference.txt"
 
+      - name: Upload portable runtime for sandbox transfer
+        uses: actions/upload-artifact@v4
+        with:
+          name: llama-cpp-cpu-runtime
+          path: ${{ runner.temp }}/llama-cpp-cpu-runtime.tar.gz
+          compression-level: 0
+          retention-days: 1
+
       - name: Upload model checkpoint for sandbox transfer
         uses: actions/upload-artifact@v4
         with:
@@ -91,7 +119,6 @@ jobs:
           retention-days: 3
 
   optional-gpu-runner-check:
-    # Runs only after an administrator provisions and grants this repo a GPU runner.
     if: ${{ vars.GPU_RUNNER_LABEL != '' }}
     runs-on: ${{ vars.GPU_RUNNER_LABEL }}
     timeout-minutes: 10
