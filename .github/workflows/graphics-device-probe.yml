@@ -32,13 +32,16 @@ jobs:
             ls -la /sys/class/drm 2>&1 || true
             for card in /sys/class/drm/card[0-9]*; do
               [ -e "$card" ] || continue
+              name="$(basename "$card")"
+              [[ "$name" =~ ^card[0-9]+$ ]] || continue
+              [ -d "$card/device" ] || continue
               echo
               echo "=== $card ==="
               readlink -f "$card/device" 2>&1 || true
               readlink -f "$card/device/driver" 2>&1 || true
               for attr in vendor device subsystem_vendor subsystem_device uevent modalias; do
                 f="$card/device/$attr"
-                if [ -r "$f" ]; then
+                if [ -f "$f" ] && [ -r "$f" ]; then
                   echo "--- $attr ---"
                   cat "$f"
                 fi
