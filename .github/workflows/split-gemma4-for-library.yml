@@ -1,0 +1,333 @@
+name: Split Gemma 4 E2B QAT artifact for Library transfer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - research/model-downloads/gemma4/START_CHUNKED_TRANSFER
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  split-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Download verified model artifact from previous run
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: 17257042612
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 50365737395
+          path: downloaded
+          merge-multiple: true
+
+      - name: Split weights and prepare metadata
+        run: |
+          set -euo pipefail
+          test -s downloaded/model.safetensors
+          mkdir -p parts metadata
+          cp downloaded/README.md downloaded/chat_template.jinja downloaded/config.json downloaded/generation_config.json downloaded/processor_config.json downloaded/tokenizer.json downloaded/tokenizer_config.json metadata/
+          split -b 400M -d -a 3 downloaded/model.safetensors parts/model.safetensors.part-
+          cat > metadata/README_REASSEMBLY.md <<'EOF'
+          # Gemma 4 E2B Instruct QAT — Library transfer set
+
+          This directory contains the model's non-weight files. The weight file is stored separately as numbered Library segments.
+
+          1. Download every `gemma4-e2b-it-weight-NNN.zip` segment from the Library and extract the single `.part-NNN` file from each archive into one directory.
+          2. Extract this support-files archive into the same directory.
+          3. Reassemble the weights:
+             `cat model.safetensors.part-* > model.safetensors`
+          4. Verify the resulting file:
+             `sha256sum model.safetensors`
+
+          Expected SHA-256:
+          `93177bfc1b53823f2e01c7cebc3b94f65d189e373a647d086112f614ba448ab9`
+
+          Source repository: https://huggingface.co/google/gemma-4-E2B-it-qat-w4a16-ct
+          License: Apache-2.0
+          EOF
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib
+          expected = "93177bfc1b53823f2e01c7cebc3b94f65d189e373a647d086112f614ba448ab9"
+          source = Path("downloaded/model.safetensors")
+          h = hashlib.sha256()
+          with source.open("rb") as f:
+              for block in iter(lambda: f.read(8 * 1024 * 1024), b""):
+                  h.update(block)
+          if h.hexdigest() != expected:
+              raise SystemExit("Original weight checksum mismatch")
+          chunks = sorted(Path("parts").glob("model.safetensors.part-*"))
+          manifest = [
+              "Gemma 4 E2B Instruct QAT — segmented transfer manifest",
+              f"Original weight bytes: {source.stat().st_size}",
+              f"Original weight SHA-256: {expected}",
+              f"Segment count: {len(chunks)}",
+              "Segments use 400 MiB maximum chunk size; concatenate in filename order.",
+              "",
+          ]
+          for p in chunks:
+              digest = hashlib.sha256(p.read_bytes()).hexdigest()
+              manifest.append(f"{p.name} | {p.stat().st_size} bytes | sha256:{digest}")
+          Path("metadata/TRANSFER_MANIFEST.txt").write_text("\n".join(manifest) + "\n")
+          print("\n".join(manifest))
+          PY
+
+      - name: Upload support files and manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-support-files
+          path: metadata/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 000
+        if: hashFiles('parts/model.safetensors.part-000') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-000
+          path: parts/model.safetensors.part-000
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 001
+        if: hashFiles('parts/model.safetensors.part-001') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-001
+          path: parts/model.safetensors.part-001
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 002
+        if: hashFiles('parts/model.safetensors.part-002') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-002
+          path: parts/model.safetensors.part-002
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 003
+        if: hashFiles('parts/model.safetensors.part-003') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-003
+          path: parts/model.safetensors.part-003
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 004
+        if: hashFiles('parts/model.safetensors.part-004') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-004
+          path: parts/model.safetensors.part-004
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 005
+        if: hashFiles('parts/model.safetensors.part-005') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-005
+          path: parts/model.safetensors.part-005
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 006
+        if: hashFiles('parts/model.safetensors.part-006') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-006
+          path: parts/model.safetensors.part-006
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 007
+        if: hashFiles('parts/model.safetensors.part-007') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-007
+          path: parts/model.safetensors.part-007
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 008
+        if: hashFiles('parts/model.safetensors.part-008') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-008
+          path: parts/model.safetensors.part-008
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 009
+        if: hashFiles('parts/model.safetensors.part-009') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-009
+          path: parts/model.safetensors.part-009
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 010
+        if: hashFiles('parts/model.safetensors.part-010') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-010
+          path: parts/model.safetensors.part-010
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 011
+        if: hashFiles('parts/model.safetensors.part-011') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-011
+          path: parts/model.safetensors.part-011
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 012
+        if: hashFiles('parts/model.safetensors.part-012') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-012
+          path: parts/model.safetensors.part-012
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 013
+        if: hashFiles('parts/model.safetensors.part-013') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-013
+          path: parts/model.safetensors.part-013
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 014
+        if: hashFiles('parts/model.safetensors.part-014') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-014
+          path: parts/model.safetensors.part-014
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 015
+        if: hashFiles('parts/model.safetensors.part-015') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-015
+          path: parts/model.safetensors.part-015
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 016
+        if: hashFiles('parts/model.safetensors.part-016') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-016
+          path: parts/model.safetensors.part-016
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 017
+        if: hashFiles('parts/model.safetensors.part-017') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-017
+          path: parts/model.safetensors.part-017
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 018
+        if: hashFiles('parts/model.safetensors.part-018') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-018
+          path: parts/model.safetensors.part-018
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 019
+        if: hashFiles('parts/model.safetensors.part-019') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-019
+          path: parts/model.safetensors.part-019
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 020
+        if: hashFiles('parts/model.safetensors.part-020') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-020
+          path: parts/model.safetensors.part-020
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 021
+        if: hashFiles('parts/model.safetensors.part-021') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-021
+          path: parts/model.safetensors.part-021
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 022
+        if: hashFiles('parts/model.safetensors.part-022') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-022
+          path: parts/model.safetensors.part-022
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload weight segment 023
+        if: hashFiles('parts/model.safetensors.part-023') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-e2b-it-weight-023
+          path: parts/model.safetensors.part-023
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
