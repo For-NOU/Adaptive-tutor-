@@ -1,0 +1,67 @@
+name: Download Gemma 4 E2B Instruct QAT
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - research/model-downloads/gemma4/START_DOWNLOAD
+
+permissions:
+  contents: read
+
+jobs:
+  download-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Hugging Face downloader
+        run: python -m pip install --upgrade "huggingface_hub[hf_xet]"
+
+      - name: Download complete model repository
+        env:
+          HF_HUB_DISABLE_TELEMETRY: '1'
+        run: |
+          hf download google/gemma-4-E2B-it-qat-w4a16-ct --local-dir gemma-4-E2B-it-qat-w4a16-ct
+          rm -rf gemma-4-E2B-it-qat-w4a16-ct/.cache
+          df -h
+
+      - name: Verify model weights
+        run: |
+          python - <<'PY'
+          import hashlib
+          from pathlib import Path
+          p = Path("gemma-4-E2B-it-qat-w4a16-ct/model.safetensors")
+          if not p.is_file():
+              raise SystemExit("model.safetensors missing")
+          h = hashlib.sha256()
+          with p.open("rb") as f:
+              for block in iter(lambda: f.read(8 * 1024 * 1024), b""):
+                  h.update(block)
+          digest = h.hexdigest()
+          expected = "93177bfc1b53823f2e01c7cebc3b94f65d189e373a647d086112f614ba448ab9"
+          print(f"weights_bytes={p.stat().st_size}")
+          print(f"weights_sha256={digest}")
+          if digest != expected:
+              raise SystemExit("SHA-256 verification failed")
+          print("GEMMA4_WEIGHTS_VERIFIED")
+          PY
+
+      - name: Package model files as a GitHub Actions artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma-4-E2B-it-qat-w4a16-ct
+          path: gemma-4-E2B-it-qat-w4a16-ct/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
